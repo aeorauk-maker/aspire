@@ -293,7 +293,7 @@ internal sealed class AppHostConnectionResolver(
             {
                 return new AppHostConnectionResult
                 {
-                    ErrorMessage = hostEnvironment.SupportsInteractiveInput
+                    ErrorMessage = hostEnvironment.IsInteractiveSession
                         ? SharedCommandStrings.RunningAppHostSelectionUnavailable
                         : SharedCommandStrings.MultipleAppHostsNonInteractive,
                     ExitCode = CliExitCodes.MissingRequiredArgument,
