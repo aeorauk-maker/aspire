@@ -498,6 +498,7 @@ public class DotNetTemplateFactoryTests
 
     private sealed class FakeCliHostEnvironment(bool nonInteractive) : ICliHostEnvironment
     {
+        public bool IsInteractiveSession => !nonInteractive;
         public bool SupportsInteractiveInput => !nonInteractive;
         public bool SupportsInteractiveOutput => !nonInteractive;
         public bool SupportsAnsi => false;

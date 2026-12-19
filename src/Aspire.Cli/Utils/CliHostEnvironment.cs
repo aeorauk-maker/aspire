@@ -13,6 +13,17 @@ namespace Aspire.Cli.Utils;
 internal interface ICliHostEnvironment
 {
     /// <summary>
+    /// Gets whether the CLI is running in a session where a user may respond to interaction
+    /// (i.e., not explicitly non-interactive and not running in CI).
+    /// </summary>
+    /// <remarks>
+    /// Unlike <see cref="SupportsInteractiveInput"/>, this doesn't require the CLI's own console
+    /// handles to be usable. Use it for interaction that happens outside the CLI's console prompts,
+    /// such as OS certificate trust dialogs or credential prompts shown by child processes.
+    /// </remarks>
+    bool IsInteractiveSession { get; }
+
+    /// <summary>
     /// Gets whether the host supports interactive input (e.g., prompts, user input).
     /// </summary>
     bool SupportsInteractiveInput { get; }
@@ -52,6 +63,9 @@ internal sealed class CliHostEnvironment : ICliHostEnvironment
         "CODEBUILD_BUILD_ID", // AWS CodeBuild
     ];
 
+    /// <inheritdoc />
+    public bool IsInteractiveSession { get; }
+
     /// <summary>
     /// Gets whether the host supports interactive input (e.g., prompts, user input).
     /// </summary>
@@ -68,17 +82,18 @@ internal sealed class CliHostEnvironment : ICliHostEnvironment
     public bool SupportsAnsi { get; }
 
     public CliHostEnvironment(IConfiguration configuration, bool nonInteractive)
-        : this(configuration, nonInteractive, Console.IsOutputRedirected)
+        : this(configuration, nonInteractive, Console.IsInputRedirected, Console.IsOutputRedirected, Console.IsErrorRedirected)
     {
     }
 
-    internal CliHostEnvironment(IConfiguration configuration, bool nonInteractive, bool isOutputRedirected)
+    internal CliHostEnvironment(IConfiguration configuration, bool nonInteractive, bool isInputRedirected, bool isOutputRedirected, bool isErrorRedirected)
     {
         // If --non-interactive is explicitly set, disable interactive input and output.
         // ANSI support is still determined from the host configuration so explicit
         // output settings such as NO_COLOR or ASPIRE_ANSI_PASS_THRU continue to apply.
         if (nonInteractive)
         {
+            IsInteractiveSession = false;
             SupportsInteractiveInput = false;
             SupportsInteractiveOutput = false;
             SupportsAnsi = DetectAnsiSupport(configuration);
@@ -87,13 +102,22 @@ internal sealed class CliHostEnvironment : ICliHostEnvironment
         // still cannot support the cursor manipulation required by Spectre live rendering.
         else if (IsPlaygroundMode(configuration))
         {
+            IsInteractiveSession = true;
             SupportsInteractiveInput = true;
             SupportsInteractiveOutput = !isOutputRedirected;
             SupportsAnsi = true;
         }
         else
         {
-            SupportsInteractiveInput = DetectInteractiveInput(configuration);
+            IsInteractiveSession = DetectInteractiveSession(configuration);
+            // Spectre.Console refuses to read keys when stdin, stdout or stderr is redirected
+            // (e.g. `docker run -i` without `-t`, `$null | aspire ...`, `aspire ... | Out-String`).
+            // Treat that like --non-interactive so commands use defaults or report missing input
+            // instead of prompting and failing. Extension prompts go through the backchannel and
+            // don't need the CLI's console handles.
+            // https://github.com/spectreconsole/spectre.console/blob/0.57.2/src/Spectre.Console/InteractionDetector.cs
+            SupportsInteractiveInput = IsInteractiveSession &&
+                (UsesExtensionPrompts(configuration) || !(isInputRedirected || isOutputRedirected || isErrorRedirected));
             SupportsInteractiveOutput = DetectInteractiveOutput(configuration, isOutputRedirected);
             SupportsAnsi = DetectAnsiSupport(configuration);
         }
@@ -112,7 +136,7 @@ internal sealed class CliHostEnvironment : ICliHostEnvironment
         return supportsAnsi;
     }
 
-    private static bool DetectInteractiveInput(IConfiguration configuration)
+    private static bool DetectInteractiveSession(IConfiguration configuration)
     {
         // Check if explicitly disabled via configuration
         var nonInteractive = configuration["ASPIRE_NON_INTERACTIVE"];
@@ -125,8 +149,7 @@ internal sealed class CliHostEnvironment : ICliHostEnvironment
 
         // The extension backchannel provides input independently of the terminal, so ambient CI
         // markers must not suppress prompts when the extension explicitly enables them.
-        if (configuration[KnownConfigNames.ExtensionEndpoint] is not null &&
-            configuration[KnownConfigNames.ExtensionPromptEnabled] is "true")
+        if (UsesExtensionPrompts(configuration))
         {
             return true;
         }
@@ -139,6 +162,10 @@ internal sealed class CliHostEnvironment : ICliHostEnvironment
 
         return true;
     }
+
+    private static bool UsesExtensionPrompts(IConfiguration configuration) =>
+        configuration[KnownConfigNames.ExtensionEndpoint] is not null &&
+        configuration[KnownConfigNames.ExtensionPromptEnabled] is "true";
 
     private static bool DetectInteractiveOutput(IConfiguration configuration, bool isOutputRedirected)
     {

@@ -1589,6 +1589,7 @@ public class TemplateNuGetConfigServiceTests(ITestOutputHelper outputHelper)
 
     private sealed class StubCliHostEnvironment : ICliHostEnvironment
     {
+        public bool IsInteractiveSession => false;
         public bool SupportsInteractiveInput => false;
         public bool SupportsInteractiveOutput => false;
         public bool SupportsAnsi => false;

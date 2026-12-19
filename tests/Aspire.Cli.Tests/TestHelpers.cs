@@ -27,6 +27,8 @@ internal static class TestHelpers
 
 internal sealed class TestCliHostEnvironment(bool supportsInteractiveInput = false, bool supportsInteractiveOutput = false, bool supportsAnsi = true) : ICliHostEnvironment
 {
+    public bool IsInteractiveSession => supportsInteractiveInput;
+
     public bool SupportsInteractiveInput => supportsInteractiveInput;
 
     public bool SupportsInteractiveOutput => supportsInteractiveOutput;

@@ -71,8 +71,9 @@ internal sealed class CertificateService(
         // prompt for trust (macOS Keychain password, Windows trust dialog).
         // Skip the trust attempt but still check the current state so we can warn when
         // the environment does not already have a trusted certificate. Linux trust is
-        // non-interactive so it's safe to run the full flow there.
-        var canPerformTrust = hostEnvironment.SupportsInteractiveInput || isLinux;
+        // non-interactive so it's safe to run the full flow there. The trust prompts are
+        // OS UI, so redirected console handles don't prevent them.
+        var canPerformTrust = hostEnvironment.IsInteractiveSession || isLinux;
 
         if (!canPerformTrust)
         {
@@ -149,7 +150,7 @@ internal sealed class CertificateService(
             ConfigureSslCertDir(environmentVariables);
         }
 
-        var partialTrustAccepted = !hostEnvironment.SupportsInteractiveInput
+        var partialTrustAccepted = !hostEnvironment.IsInteractiveSession
             && isLinux
             && trustResultCode == EnsureCertificateResult.PartiallyFailedToTrustTheCertificate
             && postTrustCheck.IsPartiallyTrusted;
